@@ -196,13 +196,15 @@ function sentiero4() {
 // ------------------------------------------------------------------ Sentiero 5 (the Grotta Sussurrante, from Scoglietto to Cavalume)
 function sentiero5() {
   const g = new Grid(36, 20, '#', 51);
-  g.path([[1, 9], [8, 9], [8, 5], [14, 5], [14, 12], [22, 12], [22, 8], [30, 8], [30, 10], [34, 10]], 'c', 2);
+  const spine = [[1, 9], [8, 9], [8, 5], [14, 5], [14, 12], [22, 12], [22, 8], [30, 8], [30, 10], [34, 10]];
+  g.path(spine, 'c', 2);
   g.rect(0, 9, 3, 2, 'c'); g.rect(33, 9, 3, 2, 'c');
   g.rect(5, 12, 5, 4, 'c'); g.rect(9, 2, 7, 4, 'c'); g.rect(17, 14, 6, 4, 'c'); g.rect(24, 3, 5, 4, 'c');
   g.rect(27, 7, 7, 6, 'c');                  // the last chamber, where Vipera waits
   g.rect(10, 3, 5, 2, '"'); g.rect(18, 15, 4, 2, '"'); g.rect(6, 13, 3, 2, '"'); g.rect(25, 4, 3, 2, '"');
   g.rect(15, 9, 2, 3, '"');
   g.sprinkle('^', 0.12, { on: 'c', x: 1, y: 1, w: 34, h: 18 });
+  g.path(spine, 'c', 1);                      // the rocks never close the way: the middle line of the path is always free
   g.rect(1, 9, 2, 2, 'c'); g.rect(33, 9, 2, 2, 'c'); g.rect(28, 8, 5, 3, 'c');
   g.set(2, 8, 's'); g.set(33, 8, 's');
   for (const [x, y] of [[8, 7], [14, 8], [14, 9], [22, 10], [13, 12], [22, 14], [26, 5], [31, 9]]) g.set(x, y, 'c');

@@ -110,14 +110,42 @@ export class Engine {
     return { hx, hz };
   }
 
+  // Ground seen at a given screen height, measured along z from the point the camera looks at
+  // (ny: -1 = bottom edge of the screen, +1 = top edge). Positive = towards the camera (south).
+  groundDz(ny) {
+    const d = this.rig.dist * this.rig.zoom;
+    const cy = Math.sin(PITCH) * d; const cz = Math.cos(PITCH) * d;
+    let fy = 0.4 - cy; let fz = -cz;
+    const fl = Math.hypot(fy, fz); fy /= fl; fz /= fl;
+    const k = Math.tan((FOV * Math.PI) / 360) * ny;
+    const ry = fy + -fz * k; const rz = fz + fy * k; // forward + up * k, with up = (-fz, fy) in the (y, z) plane
+    if (ry >= -1e-4) return ny > 0 ? -60 : 60;
+    return cz + (cy / -ry) * rz;
+  }
+
+  // The part of the screen where the player may be seen: not under the buttons of a phone, not under the text bar.
+  safeBand() {
+    const H = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    const touch = typeof document !== 'undefined' && document.body.classList.contains('touch');
+    const bottom = (touch ? Math.min(190, 0.34 * H) / H : 0) + 0.11; // fraction of the height, from the bottom
+    return { low: -1 + 2 * bottom, high: 0.74 };
+  }
+
   // Moves the camera towards (x, z). snap = jump there at once (a new map).
   follow(x, z, dt, snap = false) {
-    const { hx, hz } = this.halfView();
+    const { hx } = this.halfView();
     const { w, h } = this.bounds;
     const m = this.indoor ? 0.6 : 1.2;
     const clamp = (v, size, half) => (size + 2 * m <= half * 2 ? size / 2 : Math.max(half - m, Math.min(size + m - half, v)));
     const tx = clamp(x, w, hx);
-    const tz = clamp(z + this.rig.shiftY, h, hz);
+    // vertical: stop at the edge of the map (what the camera really sees, which is deeper in the distance than near us)...
+    const south = this.groundDz(-1); const north = this.groundDz(1);
+    let tz;
+    if (h + 2 * m <= south - north) tz = h / 2;
+    else tz = Math.max(-m - north, Math.min(h + m - south, z + this.rig.shiftY));
+    // ...but never so far that the player slips off the bottom of the screen, or under the buttons
+    const band = this.safeBand();
+    tz = Math.min(Math.max(tz, z - this.groundDz(band.low)), z - this.groundDz(band.high));
     const k = snap ? 1 : 1 - Math.exp(-dt * 7);
     this.rig.x += (tx - this.rig.x) * k;
     this.rig.z += (tz - this.rig.z) * k;
