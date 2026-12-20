@@ -5,9 +5,15 @@ import {
   Mesher, hash2, C, addTree, addBush, addFlowers, addFence, addSign, addHouse, addBed, addShelf, addTable,
   addPlant, addRug, addMat, addConsole, addFlasks, addLabTable, addCapsule, makeBlobShadow,
 } from './models.js';
+import {
+  drawSand, sandDecor, drawCaveFloor, caveFloorDecor, drawCobble, addRocks, addCaveWall, addLantern, addBramble, addBridge,
+  addPlatform, addCrops, addPit, addFaro, addGate, addSwitch, addItemBall, addMillTower, makeMillBlades, makeBoulder,
+} from './models-world.js';
 import { makeCharacter, poseCharacter } from './character.js';
 import { LOOKS } from './looks.js';
 import { Fx } from './fx.js';
+import { surfaceMaterial, MAT } from './materials.js';
+import { makeWaterMaterial } from './water.js';
 import { TS } from '../systems/constants.js';
 import { avatarToLook } from '../data/avatar.js';
 import { SPECIES } from '../data/creatures.js';
@@ -17,7 +23,7 @@ const ANGLE = { down: 0, up: Math.PI, left: -Math.PI / 2, right: Math.PI / 2 };
 const CAPSULE_MON = { capsule_erba: 'pippetal', capsule_fuoco: 'scintigre', capsule_acqua: 'equamare' };
 const CAPSULE_COLOR = { capsule_erba: TYPES.Erba.color, capsule_fuoco: TYPES.Fuoco.color, capsule_acqua: TYPES.Acqua.color };
 
-const GRASS = ['#7bd36a', '#72ca62', '#84d972'];
+const GRASS = ['#62ad52', '#62ad52', '#62ad52'];
 const PATH = ['#ecd49b', '#e5cb90', '#f0d9a6'];
 
 // height of a creature picture in the world, from its stage and size
@@ -78,6 +84,8 @@ function tuftGeometry() {
   return parts;
 }
 
+const darken = (hex, k) => { const c = new THREE.Color(hex); c.multiplyScalar(k); return `#${c.getHexString()}`; };
+
 export class WorldView {
   constructor(engine, textures) {
     this.engine = engine;
@@ -101,12 +109,12 @@ export class WorldView {
 
     this.waterTex = waterTexture();
     this.mats = {
-      ground: new THREE.MeshLambertMaterial({ vertexColors: true }),
-      props: new THREE.MeshLambertMaterial({ vertexColors: true }),
-      glass: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false }),
-      glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
-      water: new THREE.MeshBasicMaterial({ map: this.waterTex, transparent: true, opacity: 0.86, depthWrite: false }),
-      tuft: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      ground: surfaceMaterial({ roughness: 0.95, bump: 0.8 }),
+      props: surfaceMaterial({ roughness: 0.88, bump: 0.7 }),
+      glass: surfaceMaterial({ roughness: 0.06, transparent: true, opacity: 0.4, envMapIntensity: 2.2 }),
+      glow: new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.9, 1.9, 1.9), toneMapped: false }),
+      water: makeWaterMaterial(this.uTime),
+      tuft: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }),
     };
     this.mats.tuft.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.uTime;
@@ -135,18 +143,21 @@ export class WorldView {
 
   signatureOf(world) {
     let s = world.mapId;
-    if (world.map.def.indoor) {
+    if (world.map.def.indoor && !world.map.def.theme) {
       for (const row of world.map.cells) for (const c of row) if (c.tile.startsWith('capsule')) s += c.tile[8];
     }
+    // gates, switches, Fari, holes and things on the ground change while you play: draw the map again when they do
+    for (const c of world.map.dynCells) s += `|${c.tile}`;
     return s;
   }
 
   build(world) {
     const { w, h, cells, def } = world.map;
     const indoor = Boolean(def.indoor);
-    this.engine.setEnvironment(indoor, w, h);
+    this.engine.setEnvironment(indoor, w, h, def.mood);
     this.clearGroup(this.statics);
     this.clearGroup(this.dynamics);
+    this.propObjs = new Map();
     this.fx.clear();
     const ground = new Mesher(); const props = new Mesher(); const glass = new Mesher(); const glow = new Mesher();
     const tufts = [];
@@ -157,28 +168,34 @@ export class WorldView {
 
     if (!indoor) {
       // a wide meadow around the map, so no hole shows at the edge (not under it: there is water)
-      const big = 60; const m = '#6fc45d';
-      ground.add('box', m, w / 2, -1, -big / 2, w + 2 * big, 2, big);
-      ground.add('box', m, w / 2, -1, h + big / 2, w + 2 * big, 2, big);
-      ground.add('box', m, -big / 2, -1, h / 2, big, 2, h);
-      ground.add('box', m, w + big / 2, -1, h / 2, big, 2, h);
+      const cave = def.mood === 'cave';
+      const big = 60; const m = cave ? '#2c2822' : '#6fc45d'; const MO = { m: cave ? MAT.stone : MAT.grass };
+      ground.add('box', m, w / 2, -1, -big / 2, w + 2 * big, 2, big, MO);
+      ground.add('box', m, w / 2, -1, h + big / 2, w + 2 * big, 2, big, MO);
+      ground.add('box', m, -big / 2, -1, h / 2, big, 2, h, MO);
+      ground.add('box', m, w + big / 2, -1, h / 2, big, 2, h, MO);
     }
 
     // the colour of the walls inside depends on the building
     const PALETTE = { Lab: ['#e3edf1', '#3a9fa0'], Centro: ['#fbe6e9', '#e0475b'], Emporio: ['#e4ecfa', '#3a74d8'] };
-    const [wallC, wallBand] = PALETTE[Object.keys(PALETTE).find((k) => def.name.startsWith(k))] || ['#f3dfba', '#c9955f'];
+    const [wallC, wallBand] = def.theme ? [darken(def.theme.wall, 0.68), darken(def.theme.band, 0.72)] : (PALETTE[Object.keys(PALETTE).find((k) => def.name.startsWith(k))] || ['#f3dfba', '#c9955f']);
+    const floorCol = def.theme ? darken(def.theme.floor, 0.56) : '#d9a766';
+    const waterAt = (x, y) => Boolean(T(x, y) && T(x, y).water);
+    const bed = (cx, cz) => ground.add('box', '#cdb685', cx, -0.52, cz, 1.001, 0.3, 1.001, { m: MAT.sand });
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const c = cells[y][x];
         const cx = x + 0.5; const cz = y + 0.5;
         const seed = y * 131 + x;
-        switch (c.tile) {
+        const tile = c.tile === 'item' ? c.under : c.tile; // a thing on the ground: draw the ground first
+        switch (tile) {
           case 'grass': case 'flowers': case 'tallgrass': case 'tree': case 'bush': case 'fence': case 'sign': {
-            const col = c.tile === 'tallgrass' ? '#5fbd55' : j(GRASS, x, y);
-            ground.add('box', col, cx, -0.06, cz, 1.001, 0.12, 1.001, { jitter: 0.03 });
+            const col0 = c.tile === 'tallgrass' ? '#4fa046' : j(GRASS, x, y);
+            const col = def.mood === 'cave' ? darken(col0, 0.55) : col0; // moss in the dark
+            ground.add('box', col, cx, -0.06, cz, 1.001, 0.12, 1.001, { jitter: 0.012, m: MAT.grass });
             const near = isWater(x - 1, y) || isWater(x + 1, y) || isWater(x, y - 1) || isWater(x, y + 1);
-            if (near) ground.add('box', '#a47e52', cx, -0.3, cz, 1.001, 0.36, 1.001);
+            if (near) ground.add('box', '#a47e52', cx, -0.3, cz, 1.001, 0.36, 1.001, { m: MAT.sand });
             if (c.tile === 'flowers') addFlowers(props, cx, cz, seed);
             else if (c.tile === 'tallgrass') tufts.push([cx, cz]);
             else if (c.tile === 'tree') addTree(props, cx, cz, seed, x === 0 || y === 0 || x === w - 1 || y === h - 1);
@@ -194,12 +211,12 @@ export class WorldView {
             break;
           }
           case 'path': {
-            ground.add('box', j(PATH, x, y), cx, -0.075, cz, 1.001, 0.13, 1.001, { jitter: 0.02 });
+            ground.add('box', j(PATH, x, y), cx, -0.075, cz, 1.001, 0.13, 1.001, { jitter: 0.008, m: MAT.gravel });
             if (hash2(x, y, 3) < 0.25) props.add('ico0', '#d3b97e', cx + (hash2(x, y, 4) - 0.5) * 0.7, 0.02, cz + (hash2(x, y, 5) - 0.5) * 0.7, 0.07, 0.03, 0.07);
             break;
           }
           case 'water': {
-            ground.add('box', '#cdb685', cx, -0.52, cz, 1.001, 0.3, 1.001);
+            ground.add('box', '#cdb685', cx, -0.52, cz, 1.001, 0.3, 1.001, { m: MAT.sand });
             waterTiles.push([x, y]);
             break;
           }
@@ -207,8 +224,9 @@ export class WorldView {
           case 'floor': case 'rug': case 'mat': case 'labfloor': case 'labmat': {
             const lab = c.tile.startsWith('lab');
             const checker = (x + y) % 2 === 0;
-            const col = lab ? (checker ? '#eef4f7' : '#dde8ed') : (checker ? '#e8bf84' : '#e0b377');
-            ground.add('box', col, cx, -0.05, cz, 1.001, 0.1, 1.001);
+            const col = lab ? '#e9f0f3' : floorCol;
+            void checker;
+            ground.add('box', col, cx, -0.05, cz, 1.001, 0.1, 1.001, { m: lab ? MAT.tile : MAT.wood });
             if (c.tile === 'rug') addRug(props, cx, cz);
             if (c.tile === 'mat') addMat(props, cx, cz, '#8a5a3a');
             if (c.tile === 'labmat') addMat(props, cx, cz, '#3a9fa0');
@@ -218,8 +236,8 @@ export class WorldView {
             const win = c.tile === 'iwindow' || c.tile === 'labwin';
             const south = y === h - 1;
             const hh = south ? 0.5 : 1.9;
-            ground.add('box', '#9a8a78', cx, -0.05, cz, 1.001, 0.1, 1.001);
-            props.add('box', wallC, cx, hh / 2, cz, 1.001, hh, 1.001);
+            ground.add('box', '#9a8a78', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood });
+            props.add('box', wallC, cx, hh / 2, cz, 1.001, hh, 1.001, { m: MAT.plaster });
             if (!south) {
               props.add('box', wallBand, cx, 0.32, cz + 0.015, 1.001, 0.64, 1.0);
               props.add('box', wallBand, cx, hh + 0.04, cz, 1.04, 0.08, 1.04);
@@ -234,25 +252,71 @@ export class WorldView {
             }
             break;
           }
-          case 'bed_head': ground.add('box', '#e8bf84', cx, -0.05, cz, 1.001, 0.1, 1.001); addBed(props, cx, cz, true); break;
-          case 'bed_foot': ground.add('box', '#e0b377', cx, -0.05, cz, 1.001, 0.1, 1.001); addBed(props, cx, cz, false); break;
-          case 'shelf': ground.add('box', '#e8bf84', cx, -0.05, cz, 1.001, 0.1, 1.001); addShelf(props, cx, cz - 0.1, seed); break;
-          case 'table': ground.add('box', '#e0b377', cx, -0.05, cz, 1.001, 0.1, 1.001); addTable(props, cx, cz, x === 6); break;
-          case 'plant': ground.add('box', '#e8bf84', cx, -0.05, cz, 1.001, 0.1, 1.001); addPlant(props, cx, cz); break;
-          case 'console': ground.add('box', '#dde8ed', cx, -0.05, cz, 1.001, 0.1, 1.001); addConsole(props, glow, cx, cz); break;
-          case 'flasks': ground.add('box', '#eef4f7', cx, -0.05, cz, 1.001, 0.1, 1.001); addFlasks(props, cx, cz, seed); break;
-          case 'labtable': ground.add('box', '#dde8ed', cx, -0.05, cz, 1.001, 0.1, 1.001); addLabTable(props, cx, cz); break;
+          case 'bed_head': ground.add('box', '#d9a766', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood }); addBed(props, cx, cz, true); break;
+          case 'bed_foot': ground.add('box', '#d9a766', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood }); addBed(props, cx, cz, false); break;
+          case 'shelf': ground.add('box', '#d9a766', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood }); addShelf(props, cx, cz - 0.1, seed); break;
+          case 'table': ground.add('box', '#d9a766', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood }); addTable(props, cx, cz, x === 6); break;
+          case 'plant': ground.add('box', '#d9a766', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.wood }); addPlant(props, cx, cz); break;
+          case 'console': ground.add('box', '#e9f0f3', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile }); addConsole(props, glow, cx, cz); break;
+          case 'flasks': ground.add('box', '#e9f0f3', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile }); addFlasks(props, cx, cz, seed); break;
+          case 'labtable': ground.add('box', '#e9f0f3', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile }); addLabTable(props, cx, cz); break;
           case 'capsule_erba': case 'capsule_fuoco': case 'capsule_acqua': case 'capsule_empty': {
-            ground.add('box', '#eef4f7', cx, -0.05, cz, 1.001, 0.1, 1.001);
+            ground.add('box', '#e9f0f3', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile });
             const empty = c.tile === 'capsule_empty';
             addCapsule(props, glass, glow, cx, cz, empty ? '#9aa6b0' : CAPSULE_COLOR[c.tile], empty);
             if (!empty) this.addCapsuleCreature(CAPSULE_MON[c.tile], cx, cz);
             break;
           }
+          // ---------------- stage 5
+          case 'sand': drawSand(ground, cx, cz, x, y); sandDecor(props, cx, cz, x, y); break;
+          case 'cavefloor': drawCaveFloor(ground, cx, cz, x, y); caveFloorDecor(props, cx, cz, x, y); break;
+          case 'cobble': drawCobble(ground, cx, cz, x, y); break;
+          case 'gymfloor': ground.add('box', (x + y) % 2 ? floorCol : darken(floorCol, 0.9), cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile }); break;
+          case 'rock':
+            if (def.indoor) ground.add('box', floorCol, cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile });
+            else ground.add('box', def.mood === 'cave' ? '#8f8576' : '#62ad52', cx, -0.06, cz, 1.001, 0.12, 1.001, { m: def.mood === 'cave' ? MAT.stone : MAT.grass });
+            addRocks(props, cx, cz, seed);
+            break;
+          case 'cavewall': {
+            ground.add('box', '#6e675e', cx, -0.06, cz, 1.001, 0.12, 1.001, { m: MAT.stone });
+            // only the walls you can see (next to a floor) are drawn tall: the rest of the rock is flat and cheap
+            const open = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1]].some(([dx, dy]) => T(x + dx, y + dy) && T(x + dx, y + dy).tile !== 'cavewall');
+            if (open) {
+              if (addCaveWall(props, cx, cz, seed, def.mood === 'cave' && T(x, y + 1) && !T(x, y + 1).solid)) addLantern(props, glow, cx, cz);
+            }
+            break;
+          }
+          case 'crops': addCrops(ground, props, cx, cz, x, y); break;
+          case 'bramble':
+            ground.add('box', def.indoor ? floorCol : '#62ad52', cx, -0.05, cz, 1.001, 0.1, 1.001, { m: def.indoor ? MAT.tile : MAT.grass });
+            addBramble(props, cx, cz, seed);
+            break;
+          case 'pit': ground.add('box', floorCol, cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile }); addPit(props, cx, cz); break;
+          case 'gate': case 'gate_open':
+            ground.add('box', floorCol, cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile });
+            addGate(props, glow, cx, cz, tile === 'gate_open');
+            break;
+          case 'switch': case 'switch_on':
+            ground.add('box', floorCol, cx, -0.05, cz, 1.001, 0.1, 1.001, { m: MAT.tile });
+            addSwitch(props, glow, cx, cz, tile === 'switch_on');
+            break;
+          case 'faro_off': case 'faro_on':
+            drawCobble(ground, cx, cz, x, y);
+            addFaro(props, glow, glass, cx, cz, tile === 'faro_on', c.color || '#ffd34d');
+            break;
+          case 'mill': {
+            ground.add('box', '#62ad52', cx, -0.06, cz, 1.001, 0.12, 1.001, { m: MAT.grass });
+            addMillTower(props, cx, cz);
+            this.dynamics.add(makeMillBlades(cx, cz));
+            break;
+          }
+          case 'bridge': bed(cx, cz); waterTiles.push([x, y]); addBridge(ground, props, cx, cz, x, y, waterAt); break;
+          case 'platform': bed(cx, cz); waterTiles.push([x, y]); addPlatform(ground, cx, cz); break;
           default:
             // the tiles under houses (roof, wall, door, window): grass below the building
-            ground.add('box', /^(roof|wall|window|door|lab)/.test(c.tile) ? '#7bd36a' : '#ff00ff', cx, -0.06, cz, 1.001, 0.12, 1.001);
+            ground.add('box', /^(roof|wall|window|door|lab)/.test(c.tile) ? '#7bd36a' : '#ff00ff', cx, -0.06, cz, 1.001, 0.12, 1.001, { m: MAT.grass });
         }
+        if (c.tile === 'item') addItemBall(props, glow, cx, cz);
       }
     }
 
@@ -280,17 +344,22 @@ export class WorldView {
     add(glass, this.mats.glass, false, false);
     add(glow, this.mats.glow, false, false);
 
-    // water surface
+    // water surface: every corner knows where it is inside its tile and which neighbours are land,
+    // so the shader can draw a thin foam line exactly along the shore (even in a narrow stream)
     if (waterTiles.length) {
-      const pos = []; const uv = [];
+      const pos = []; const loc = []; const mask = [];
+      const isLand = (tx, ty) => { const c = T(tx, ty); return Boolean(c && !c.water && !c.over); };
       for (const [x, y] of waterTiles) {
         const y0 = -0.17;
-        const q = [[x, y], [x, y + 1], [x + 1, y + 1], [x, y], [x + 1, y + 1], [x + 1, y]];
-        for (const [qx, qz] of q) { pos.push(qx, y0, qz); uv.push(qx * 0.5, qz * 0.5); }
+        let mk = 0;
+        [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([dx, dy], i) => { if (isLand(x + dx, y + dy)) mk += 1 << i; });
+        const q = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]];
+        for (const [u, v] of q) { pos.push(x + u, y0, y + v); loc.push(u, v); mask.push(mk); }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('aLoc', new THREE.Float32BufferAttribute(loc, 2));
+      g.setAttribute('aMask', new THREE.Float32BufferAttribute(mask, 1));
       const m = new THREE.Mesh(g, this.mats.water);
       m.renderOrder = 1;
       this.statics.add(m);
@@ -406,6 +475,8 @@ export class WorldView {
       poseCharacter(c.root, c.phase, c.walk, this.time);
     }
 
+    this.syncProps(world);
+    for (const o of this.dynamics.children) if (o.userData.spin) o.rotation.z += o.userData.spin * dt;
     this.syncFollower(world, dt);
     this.syncEffects(world);
     this.fx.update(dt);
@@ -421,6 +492,27 @@ export class WorldView {
 
     const p = world.player;
     this.engine.follow(p.px / TS + 0.5, p.py / TS + 0.5, dt, snap);
+  }
+
+  // the boulders you can push
+  syncProps(world) {
+    for (const [p, o] of this.propObjs) {
+      if (!world.props.includes(p)) { this.dynamics.remove(o.holder); this.propObjs.delete(p); }
+    }
+    for (const p of world.props) {
+      let o = this.propObjs.get(p);
+      if (!o) {
+        const holder = makeBoulder(p.tx * 7 + p.ty);
+        this.dynamics.add(holder);
+        o = { holder, lx: p.px, ly: p.py };
+        this.propObjs.set(p, o);
+      }
+      o.holder.position.set(p.px / TS + 0.5, 0, p.py / TS + 0.5);
+      const rock = o.holder.children[0];
+      rock.rotation.x += ((p.py - o.ly) / TS) * 2.4;
+      rock.rotation.z -= ((p.px - o.lx) / TS) * 2.4;
+      o.lx = p.px; o.ly = p.py;
+    }
   }
 
   syncFollower(world, dt) {
@@ -477,6 +569,10 @@ export class WorldView {
     for (const e of world.effects) {
       if (this.seenEffects.has(e)) continue;
       this.seenEffects.add(e);
+      if (e.type === 'dust') {
+        const x = e.x / TS + 0.5; const z = e.y / TS + 0.5;
+        this.fx.burst('spark', new THREE.Vector3(x, 0.15, z), 12, { speed: 1.3, up: 0.8, life: 0.6, size0: 0.28, size1: 0.06, color: 0xd9d0bd });
+      }
       if (e.type === 'grass') {
         const x = e.x / TS + 0.5; const z = e.y / TS + 0.5;
         for (let i = 0; i < 7; i++) {

@@ -31,10 +31,12 @@ export class Input {
       if (!acts.length) return;
       e.preventDefault();
       if (e.repeat) return;
-      acts.forEach((a) => this.press(a, 'key:' + e.key));
+      acts.forEach((a) => this.press(a, 'key:' + (e.code || e.key)));
     });
     target.addEventListener('keyup', (e) => {
-      this.actionsFor(e.key).forEach((a) => this.release(a, 'key:' + e.key));
+      this.actionsFor(e.key).forEach((a) => this.release(a, 'key:' + (e.code || e.key)));
+      // A letter released while Shift is down arrives as "A" instead of "a": drop every holder with this physical key.
+      this.dropCode(e.code);
     });
     window.addEventListener('blur', () => this.releaseAll());
   }
@@ -68,6 +70,12 @@ export class Input {
     }
   }
 
+  // Release a physical key whatever character it produced when pressed.
+  dropCode(code) {
+    if (!code) return;
+    for (const action of Object.keys(this.sources)) this.release(action, 'key:' + code);
+  }
+
   releaseAll() {
     this.sources = {};
     this.dirStack = [];
@@ -97,8 +105,10 @@ export class Input {
 }
 
 // On-screen buttons for phones and tablets: any element with data-action="..."
+// The four arrows of #dpad are handled together (see bindDpad) so the finger can slide between them.
 export function bindTouchButtons(input, root = document) {
   root.querySelectorAll('[data-action]').forEach((el) => {
+    if (el.closest('#dpad')) return;
     const action = el.dataset.action;
     const who = 'touch:' + action;
     const down = (e) => {
@@ -119,4 +129,61 @@ export function bindTouchButtons(input, root = document) {
     el.addEventListener('pointerleave', up);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   });
+  bindDpad(input, root.querySelector('#dpad'));
+}
+
+// One touch area for all four arrows: the direction comes from where the finger is, so sliding
+// from left to down turns at once, like a real D-pad, without lifting the finger.
+export function bindDpad(input, pad) {
+  if (!pad) return;
+  const WHO = 'touch:dpad';
+  let pid = null;
+  let cur = null;
+
+  const light = (dir, on) => {
+    const b = dir && pad.querySelector(`[data-action="${dir}"]`);
+    if (b) b.classList.toggle('on', on);
+  };
+  const set = (dir) => {
+    if (dir === cur) return;
+    if (cur) { input.release(cur, WHO); light(cur, false); }
+    cur = dir;
+    if (cur) { input.press(cur, WHO); light(cur, true); }
+  };
+  const dirAt = (e) => {
+    const r = pad.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2);
+    const y = e.clientY - (r.top + r.height / 2);
+    if (Math.hypot(x, y) < r.width * 0.1) return cur; // dead zone in the middle: keep what we have
+    const ax = Math.abs(x);
+    const ay = Math.abs(y);
+    // Change axis only when the other one clearly wins, so the character does not flicker near the diagonal.
+    let horiz;
+    if (cur === 'left' || cur === 'right') horiz = !(ay > ax * 1.25);
+    else if (cur === 'up' || cur === 'down') horiz = ax > ay * 1.25;
+    else horiz = ax > ay;
+    return horiz ? (x < 0 ? 'left' : 'right') : (y < 0 ? 'up' : 'down');
+  };
+
+  pad.addEventListener('pointerdown', (e) => {
+    if (pid !== null) return;
+    e.preventDefault();
+    pid = e.pointerId;
+    try { pad.setPointerCapture(pid); } catch (_) { /* some browsers refuse, the move events still arrive */ }
+    set(dirAt(e));
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pid) return;
+    e.preventDefault();
+    set(dirAt(e));
+  });
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    set(null);
+  };
+  pad.addEventListener('pointerup', end);
+  pad.addEventListener('pointercancel', end);
+  pad.addEventListener('lostpointercapture', end);
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
 }

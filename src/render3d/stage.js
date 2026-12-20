@@ -1,5 +1,6 @@
 // The little stage where your character turns around while you design it.
 import * as THREE from 'three';
+import { surfaceMaterial } from './materials.js';
 import { Mesher, addTree, addFlowers, makeBlobShadow } from './models.js';
 import { makeCharacter, poseCharacter } from './character.js';
 
@@ -35,7 +36,7 @@ export class StageView {
     }
     for (let i = 0; i < 9; i++) addFlowers(props, -3 + i * 0.75, 2.3 + (i % 3) * 0.5, 50 + i);
     const gm = ground.build(); const pm = props.build();
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = surfaceMaterial({ roughness: 0.9 });
     const g = new THREE.Mesh(gm, mat); g.receiveShadow = true;
     const p = new THREE.Mesh(pm, mat); p.castShadow = true; p.receiveShadow = true;
     this.group.add(g, p);
@@ -57,7 +58,7 @@ export class StageView {
   setLook(look) {
     if (this.character) this.holder.remove(this.character);
     this.character = makeCharacter(look);
-    this.character.scale.setScalar(1.45);
+    this.character.scale.setScalar(1.27);
     this.holder.add(this.character);
   }
 

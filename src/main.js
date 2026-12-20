@@ -7,12 +7,12 @@ import { Hud } from './ui/hud.js';
 import { MAPS, START } from './data/maps.js';
 import { makeCreature, SPECIES, STARTERS } from './data/creatures.js';
 import { ENCOUNTERS, pickEncounter } from './data/encounters.js';
-import { SCENES, rivalChoice, starterScene } from './data/story.js';
+import { SCENES, TRAINERS, rivalChoice, starterScene } from './data/story.js';
 import { cryText } from './systems/follower.js';
 import { MainMenu, StarterCard } from './ui/menus.js';
 import { AskBox, ShopScreen } from './ui/inventory.js';
 import { DepositScreen } from './ui/deposit.js';
-import { STARTING_ITEMS, STARTING_COINS } from './data/items.js';
+import { STARTING_ITEMS, STARTING_COINS, ITEMS, addItem } from './data/items.js';
 import { healTeam, markCaught, markSeen } from './systems/party.js';
 import { AvatarCreator } from './ui/creator.js';
 import { GameView } from './render3d/view.js';
@@ -102,8 +102,17 @@ class Game {
     const next = () => {
       if (i >= steps.length) { if (done) done(); return; }
       const s = steps[i++];
-      if (s.effect === 'rivalTakes') this.rivalTakes();
-      this.dialog.open(s.text, { name: s.name, onClose: next });
+      const eff = typeof s.effect === 'string' ? s.effect : '';
+      let text = s.text;
+      if (eff === 'rivalTakes') this.rivalTakes();
+      if (eff === 'refresh') { this.refreshMap(); this.world.refreshNpcs(); }
+      if (eff.startsWith('give:')) {
+        const [, id, n] = eff.split(':');
+        addItem(this.state, id, Number(n));
+        text = [...text, `Hai ricevuto ${n} ${ITEMS[id].nome}!`];
+      }
+      if (eff === 'battle') { this.startTrainer(TRAINERS[s.trainer]); return; } // the rest of the story goes on after the fight (see "then")
+      if (text) this.dialog.open(text, { name: s.name, onClose: next }); else next();
     };
     next();
   }
@@ -116,6 +125,7 @@ class Game {
 
   refreshMap() {
     const def = this.world.map.def;
+    this.world.applyDynamic();
     if (def.adapt) def.adapt(this.world.map.cells, this.state);
   }
 
@@ -144,6 +154,48 @@ class Game {
       this.openModal(new StarterCard(this, action.value, (yes) => { if (yes) this.giveStarter(action.value); }));
     }
     if (action.action === 'deposito') this.openModal(new DepositScreen(this));
+    if (action.action === 'switch') this.pressSwitch(action);
+    if (action.action === 'pickup') this.pickUp(action);
+    if (action.action === 'hidden') this.hiddenCreature(action);
+    if (action.action === 'faroPasso') this.faroPasso();
+  }
+
+  // a switch in the Voltara gym: opens the gates of its group (for good)
+  pressSwitch(a) {
+    const st = this.state;
+    if (st.flags[`gate_${a.group}`]) { this.dialog.open('L\u2019interruttore è già premuto: i cancelli sono aperti.'); return; }
+    st.flags[`gate_${a.group}`] = true;
+    this.refreshMap();
+    this.dialog.open(['Clic! L\u2019interruttore si illumina di verde.', 'Un ronzio attraversa la sala: i cancelli di corrente si spengono!']);
+  }
+
+  // something lying on the ground
+  pickUp(a) {
+    const st = this.state;
+    if (st.flags[a.flag]) return;
+    st.flags[a.flag] = true;
+    addItem(st, a.item, a.n);
+    this.refreshMap();
+    this.dialog.open([a.text, `Hai ricevuto ${a.n} ${ITEMS[a.item].nome}!`]);
+  }
+
+  // a creature hiding in the fields: it appears until you catch it
+  hiddenCreature(a) {
+    const st = this.state;
+    if (st.caught[a.specie] || st.flags[a.flag]) { this.dialog.open('Il grano ondeggia piano. Ora è tutto calmo.'); return; }
+    this.dialog.open(a.found || a.text, { onClose: () => this.forceEncounter(a.specie, a.lv) });
+  }
+
+  // the small Faro on Sentiero 2: put out by the Cerchio, lit again by you
+  faroPasso() {
+    const st = this.state;
+    if (st.flags.faro_passo) { this.dialog.open('Il Faro del Passo brilla di nuovo, caldo e tranquillo.'); return; }
+    if (!(st.flags.tr_rec_passo_a && st.flags.tr_rec_passo_b)) {
+      this.dialog.open(['Il Faro del Passo è spento. Sul vetro è incollato un sigillo a forma di luna.', 'Se lo strappi ora, le reclute del Cerchio che gironzolano qui intorno ti fermeranno. Prima occupati di loro!']);
+      return;
+    }
+    st.flags.faro_passo = true;
+    this.runScene(SCENES.faroPasso);
   }
 
   // The first creature of the team follows you: keep it in step after the team changes.
@@ -161,8 +213,30 @@ class Game {
   talkTo(talk) {
     if (talk.service === 'cura') return this.healService(talk);
     if (talk.service === 'negozio') return this.shopService(talk);
+    if (talk.service === 'ristoro') return this.ristoroService(talk);
     if (talk.fight) return this.dialog.open(talk.text, { name: talk.name, onClose: () => this.startTrainer(talk.trainer) });
-    return this.dialog.open(talk.text, { name: talk.name });
+    const gift = talk.gift && !this.state.flags[talk.gift.flag] ? talk.gift : null;
+    return this.dialog.open(talk.text, { name: talk.name, onClose: gift ? () => this.giveGift(gift, talk.name) : null });
+  }
+
+  giveGift(g, name) {
+    const st = this.state;
+    if (st.flags[g.flag]) return;
+    st.flags[g.flag] = true;
+    for (const [id, n] of Object.entries(g.items)) addItem(st, id, n);
+    this.dialog.open(g.text, { name });
+  }
+
+  // the baker of Mulinetto: a free meal that heals the team
+  ristoroService(talk) {
+    const name = talk.name;
+    this.dialog.open(talk.text, {
+      name,
+      onClose: () => this.ask('Vuoi una pagnotta calda per le tue creature?', ['S\u00EC, grazie', 'No, grazie'], (r) => {
+        if (r !== 0) { this.dialog.open('Come vuoi! Il forno è acceso tutto il giorno.', { name }); return; }
+        this.dialog.open('Arriva subito! Un attimo di pazienza\u2026', { name, onClose: () => this.healFlash(name, ['Ecco qui: pagnotta ai semi per tutti!', 'Le tue creature sono di nuovo in piena forma. Buon viaggio!']) });
+      }),
+    });
   }
 
   healService(talk) {
@@ -177,14 +251,14 @@ class Game {
   }
 
   // A white flash while the team is healed, then the nurse says it is done.
-  healFlash(name) {
+  healFlash(name, lines = ['Ecco fatto! Le tue creature sono in piena forma.', 'Ti aspettiamo presto!']) {
     this.hud.fade.style.background = '#ffffff';
     this.fade = {
       phase: 'out', t: 0, dur: 0.45, warp: null, hold: 0.7,
       then: () => healTeam(this.state),
       after: () => {
         this.hud.fade.style.background = '';
-        this.dialog.open(['Ecco fatto! Le tue creature sono in piena forma.', 'Ti aspettiamo presto!'], { name });
+        this.dialog.open(lines, { name });
       },
     };
   }
@@ -197,10 +271,14 @@ class Game {
   }
 
   startTrainer(t) {
-    const team = t.team.map((m) => makeCreature(m.specie, m.lv));
-    this.state.stepsSince = 0;
+    const st = this.state;
+    const list = typeof t.team === 'function' ? t.team(st) : t.team;
+    const team = list.map((m) => makeCreature(m.specie, m.lv));
+    st.stepsSince = 0;
+    this.lastTrainer = t;
     this.world.follower.hide();
-    const screen = new BattleScreen(this, { trainer: { name: t.name, coins: t.coins, flag: t.flag, lose: t.lose }, team });
+    const lose = typeof t.lose === 'function' ? t.lose(st) : t.lose;
+    const screen = new BattleScreen(this, { trainer: { name: t.name, coins: t.coins, flag: t.flag, lose }, team });
     this.openModal(screen, () => this.afterBattle(screen));
   }
 
@@ -233,6 +311,8 @@ class Game {
   // The battle screen has closed: back to the walk. A lost battle sends you home with your team healed.
   afterBattle(screen) {
     const st = this.state;
+    const fought = this.lastTrainer; // only a trainer's fight can start a scene afterwards
+    this.lastTrainer = null;
     this.world.follower.show();
     this.syncFollower();
     this.hud.setFade(1);
@@ -243,6 +323,12 @@ class Game {
       this.world.load(START.map, START.x, START.y, START.dir);
       this.showBanner();
       this.dialog.open('Hai perso la lotta... Ti sei ripreso a casa e le tue creature sono guarite.');
+    } else if (screen.result === 'won') {
+      // people who were beaten may leave; a victory can start a scene (medal, the rival's words...)
+      this.world.refreshNpcs();
+      const then = fought && fought.then;
+      if (then && SCENES[then]) this.runScene(SCENES[then]);
+      else this.refreshMap();
     }
   }
 
@@ -294,11 +380,13 @@ class Game {
       } else if (world.pendingTrainer) {
         const npc = world.pendingTrainer;
         world.pendingTrainer = null;
-        this.dialog.open(npc.trainer.intro, { name: npc.name, onClose: () => this.startTrainer(npc.trainer) });
+        const intro = typeof npc.trainer.intro === 'function' ? npc.trainer.intro(this.state) : npc.trainer.intro;
+        this.dialog.open(intro, { name: npc.name, onClose: () => this.startTrainer(npc.trainer) });
       } else if (world.pendingTrigger) {
         const t = world.pendingTrigger;
         world.pendingTrigger = null;
         this.state.flags[t.flag] = true;
+        this.world.refreshNpcs();
         this.runScene(SCENES[t.script]);
       } else if (world.pendingEncounter) {
         const wild = world.pendingEncounter;
@@ -325,7 +413,12 @@ class Game {
     if (f.phase === 'out') {
       const w = f.warp;
       if (w) {
-        this.world.load(w.to, w.tx, w.ty, w.dir);
+        let { to, tx, ty, dir } = w;
+        if (to === '@back') { // out of a building: back to the door you came through
+          const r = this.world.returnTo || { map: START.map, x: START.x, y: START.y, dir: START.dir };
+          ({ map: to, x: tx, y: ty, dir } = r);
+        }
+        this.world.load(to, tx, ty, dir);
         this.showBanner();
       }
       if (f.then) f.then();

@@ -5,6 +5,7 @@
 // so a whole map is drawn with just a few draw calls.
 import * as THREE from 'three';
 import { mergeGeometries } from '../../vendor/BufferGeometryUtils.js';
+import { MAT } from './materials.js';
 
 export const hash2 = (x, y, s = 0) => {
   let h = (x * 374761393 + y * 668265263 + s * 2246822519) | 0;
@@ -61,25 +62,27 @@ export class Mesher {
   add(key, color, x, y, z, sx = 1, sy = sx, sz = sx, o = {}) {
     const g = unit(key, o.flat !== false).clone();
     g.applyMatrix4(matrix(x, y, z, sx, sy, sz, o.ry || 0, o.rx || 0, o.rz || 0));
-    this.paint(g, color, o.jitter);
+    this.paint(g, color, o.jitter, o.m || 0);
     this.list.push(g);
     return this;
   }
 
-  paint(g, color, jitter = 0) {
+  // m = number of the surface pattern (MAT in materials.js), written in every vertex
+  paint(g, color, jitter = 0, m = 0) {
     const c = new THREE.Color(color);
     if (jitter) c.offsetHSL(0, 0, (Math.random() - 0.5) * jitter);
     const n = g.attributes.position.count;
     const arr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    g.setAttribute('aMat', new THREE.BufferAttribute(new Float32Array(n).fill(m), 1));
   }
 
   // An already built geometry (non indexed, with normals), painted in one colour.
-  addGeometry(g, color, x = 0, y = 0, z = 0, ry = 0, jitter = 0) {
+  addGeometry(g, color, x = 0, y = 0, z = 0, ry = 0, jitter = 0, m = 0) {
     const c = g.clone();
     c.applyMatrix4(matrix(x, y, z, 1, 1, 1, ry));
-    this.paint(c, color, jitter);
+    this.paint(c, color, jitter, m);
     this.list.push(c);
     return this;
   }
@@ -141,20 +144,32 @@ export const C = {
 export function addTree(m, x, z, seed, big = false) {
   const r = (n) => hash2(Math.round(x * 7), Math.round(z * 7), seed + n);
   const k = (big ? 1.25 : 1) * (0.92 + r(1) * 0.3);
-  const h = 0.9 * k;
-  m.add('cyl6', C.trunk, x, h / 2, z, 0.14 * k, h, 0.14 * k, { ry: r(2) * 3 });
-  m.add('cone', C.trunkD, x, 0.07, z, 0.2 * k, 0.16, 0.2 * k, { flat: true }); // root flare
-  const col = C.leaves[Math.floor(r(3) * C.leaves.length)];
-  m.add('ico', col, x, h + 0.55 * k, z, 0.78 * k, 0.68 * k, 0.78 * k, { jitter: 0.04, ry: r(4) * 3 });
-  m.add('ico', col, x + 0.32 * k, h + 0.3 * k, z + 0.1 * k, 0.5 * k, 0.45 * k, 0.5 * k, { jitter: 0.05 });
-  m.add('ico', col, x - 0.3 * k, h + 0.32 * k, z - 0.12 * k, 0.48 * k, 0.44 * k, 0.48 * k, { jitter: 0.05 });
-  m.add('ico', col, x - 0.05, h + 1.02 * k, z + 0.04, 0.46 * k, 0.4 * k, 0.46 * k, { jitter: 0.05 });
+  const h = 0.95 * k;
+  const lean = (r(5) - 0.5) * 0.08;
+  m.add('cyl6', C.trunk, x, h / 2, z, 0.13 * k, h, 0.13 * k, { ry: r(2) * 3, rz: lean, m: MAT.bark });
+  m.add('cone', C.trunkD, x, 0.1, z, 0.24 * k, 0.26, 0.24 * k, { flat: true, m: MAT.bark }); // root flare
+  for (let i = 0; i < 3; i++) { // a few roots
+    const a = r(30 + i) * 6.28;
+    m.add('cone', C.trunkD, x + Math.cos(a) * 0.15 * k, 0.04, z + Math.sin(a) * 0.15 * k, 0.05 * k, 0.28 * k, 0.05 * k, { rz: Math.cos(a) * 1.25, rx: -Math.sin(a) * 1.25, m: MAT.bark });
+  }
+  m.add('cyl6', C.trunkD, x + 0.1 * k, h * 0.85, z, 0.045 * k, 0.5 * k, 0.045 * k, { rz: -0.9, m: MAT.bark }); // a branch
+  const base = new THREE.Color(C.leaves[Math.floor(r(3) * C.leaves.length)]);
+  // many soft clumps of leaves, darker below and lighter above
+  const clumps = big ? 11 : 8;
+  for (let i = 0; i < clumps; i++) {
+    const a = r(40 + i) * 6.28; const rad = (0.15 + r(60 + i) * 0.4) * k; const up = (i / clumps);
+    const cy = h + (0.15 + up * 0.95) * k; const sz = (0.52 - up * 0.2 + r(80 + i) * 0.14) * k;
+    const col = base.clone().offsetHSL((r(100 + i) - 0.5) * 0.03, 0, -0.1 + up * 0.17);
+    m.add('ico', '#' + col.getHexString(), x + Math.cos(a) * rad, cy, z + Math.sin(a) * rad, sz, sz * 0.82, sz, { flat: false, ry: r(120 + i) * 3, m: MAT.leaf });
+  }
+  m.add('ico', '#' + base.clone().offsetHSL(0, 0, 0.08).getHexString(), x, h + 1.25 * k, z, 0.4 * k, 0.34 * k, 0.4 * k, { flat: false, m: MAT.leaf });
 }
 
 export function addBush(m, x, z, seed) {
   const r = (n) => hash2(Math.round(x * 7), Math.round(z * 7), seed + n);
-  m.add('ico', C.bush, x, 0.26, z, 0.48, 0.34, 0.48, { jitter: 0.05, ry: r(1) * 3 });
-  m.add('ico', '#3aa05c', x + 0.18, 0.2, z + 0.1, 0.28, 0.22, 0.28, { jitter: 0.05 });
+  m.add('ico', C.bush, x, 0.26, z, 0.48, 0.34, 0.48, { jitter: 0.03, ry: r(1) * 3, flat: false, m: MAT.leaf });
+  m.add('ico', '#3aa05c', x + 0.18, 0.2, z + 0.1, 0.28, 0.22, 0.28, { jitter: 0.03, flat: false, m: MAT.leaf });
+  m.add('ico', '#2f9455', x - 0.2, 0.18, z - 0.08, 0.26, 0.2, 0.26, { jitter: 0.03, flat: false, m: MAT.leaf });
   for (let i = 0; i < 4; i++) {
     const a = r(10 + i) * 6.28;
     m.add('ico0', C.berry, x + Math.cos(a) * 0.32, 0.3 + r(20 + i) * 0.15, z + Math.sin(a) * 0.32, 0.055, 0.055, 0.055);
@@ -207,13 +222,13 @@ export function addHouse(m, glass, glow, b) {
   const wallC = lab ? '#eef3f6' : C.cream;
   const trim = lab ? '#3a9fa0' : C.creamD;
   // body
-  m.add('box', wallC, cx, wallH / 2, cz, w - 0.1, wallH, depth);
-  m.add('box', trim, cx, 0.09, cz + 0.02, w - 0.02, 0.18, depth + 0.08); // base
+  m.add('box', wallC, cx, wallH / 2, cz, w - 0.1, wallH, depth, { m: MAT.plaster });
+  m.add('box', lab ? trim : '#b9a894', cx, 0.17, cz + 0.02, w - 0.02, 0.34, depth + 0.08, { m: lab ? MAT.plain : MAT.brick }); // stone base
   // roof
   const roofCol = b.roofColor ? b.roofColor[0] : b.roof === 'T' ? C.roofT : C.roofR;
   const roofDark = b.roofColor ? b.roofColor[1] : b.roof === 'T' ? C.roofTD : C.roofRD;
   const rg = roofGeometry(w + 0.7, depth + 0.7, lab ? 1.0 : 1.2);
-  m.addGeometry(rg, roofCol, cx, wallH, cz);
+  m.addGeometry(rg, roofCol, cx, wallH, cz, 0, 0, MAT.roof);
   m.add('box', roofDark, cx, wallH + 0.04, zFront + 0.33, w + 0.7, 0.1, 0.1); // eave edge
   if (!lab) {
     m.add('box', '#b88c64', x0 + w * 0.75, wallH + 0.95, b.y + 0.9, 0.34, 0.75, 0.34); // chimney

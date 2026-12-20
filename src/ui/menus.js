@@ -7,6 +7,7 @@ import { TYPES } from '../data/types.js';
 import { AvatarCreator } from './creator.js';
 import { BagScreen } from './inventory.js';
 import { DexScreen } from './dex.js';
+import { MedalsScreen } from './medals.js';
 import { countOf, ITEMS } from '../data/items.js';
 import { swapTeam, isHurt, useCureItem } from '../systems/party.js';
 
@@ -21,6 +22,7 @@ export class MainMenu {
       { id: 'aspetto', label: 'Aspetto' },
       { id: 'enciclopedia', label: 'Enciclopedia' },
       { id: 'zaino', label: 'Zaino' },
+      { id: 'medaglie', label: 'Medaglie' },
       { id: 'salva', label: 'Salva', hint: 'tappa 9', disabled: true },
       { id: 'chiudi', label: 'Chiudi' },
     ];
@@ -38,6 +40,7 @@ export class MainMenu {
     if (item.id === 'squadra') this.game.openModal(new PartyScreen(this.game), () => this.game.syncFollower());
     if (item.id === 'zaino') this.game.openModal(new BagScreen(this.game, (id, done) => this.pickTarget(id, done)));
     if (item.id === 'enciclopedia') this.game.openModal(new DexScreen(this.game));
+    if (item.id === 'medaglie') this.game.openModal(new MedalsScreen(this.game));
     if (item.id === 'aspetto') this.game.openModal(new AvatarCreator(this.game, { mode: 'edit' }));
     return null;
   }

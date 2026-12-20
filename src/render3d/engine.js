@@ -1,13 +1,17 @@
 // The 3D engine: renderer, camera with a fixed tilt that follows the player, lights, fog.
 import * as THREE from 'three';
+import { Post } from './post.js';
+import { makeDome, makeProbes, DAY, ROOM } from './sky.js';
 
 const PITCH = 0.9; // camera tilt (about 52 degrees)
 const FOV = 30;
 
 export class Engine {
-  constructor(canvas, { shadows = true } = {}) {
+  // quality: 'high' | 'medium' | 'off'  (off = plain drawing, no effects)
+  constructor(canvas, { shadows = true, quality = 'high' } = {}) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.quality = quality;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'off', powerPreference: 'high-performance' });
     this.renderer.setClearColor(0x9fd6f5);
     this.renderer.shadowMap.enabled = shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -21,7 +25,17 @@ export class Engine {
     this.custom = null; // { fov, pos: Vector3, target: Vector3 } for the stage and the battle: replaces the follow camera
     this.screenCenter = null; // [cx, cy]: where the subject should appear on the screen (0..1), for the stage
 
-    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0x7c9a5a, 1.35);
+    this.post = null;
+    if (quality !== 'off') {
+      try { this.post = new Post(this.renderer, quality); } catch (e) { console.warn('effects off:', e.message); this.post = null; }
+    }
+    this.probes = null;
+    try { this.probes = makeProbes(this.renderer); } catch (e) { console.warn('no light probes:', e.message); }
+    this.dome = makeDome({ ...DAY, sun: 0.9 });
+    this.dome.scale.setScalar(150);
+    this.scene.add(this.dome);
+
+    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0x7c9a5a, this.probes ? 0.28 : 1.35);
     this.sun = new THREE.DirectionalLight(0xfff0d2, 2.2);
     this.sun.castShadow = shadows;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -33,33 +47,52 @@ export class Engine {
     this.resize();
   }
 
-  setEnvironment(indoor, w, h) {
+  setEnvironment(indoor, w, h, mood = null) {
     this.indoor = indoor;
     this.bounds = { w, h };
-    if (indoor) {
+    const p = Boolean(this.probes);
+    this.dome.visible = !indoor;
+    this.scene.environment = p ? (indoor ? this.probes.room : this.probes.day) : null;
+    this.scene.environmentIntensity = indoor ? 0.95 : 1.0;
+    if (!indoor && mood === 'cave') {
+      // a cave: no sky, dim cool light, warm lamps
+      this.dome.visible = false;
+      this.scene.environment = p ? this.probes.room : null;
+      this.scene.environmentIntensity = 0.55;
+      this.renderer.setClearColor(0x15141d);
+      this.scene.fog = new THREE.Fog(0x15141d, 12, 34);
+      this.hemi.color.set(0xc9c6ff);
+      this.hemi.groundColor.set(0x4a4038);
+      this.hemi.intensity = p ? 0.2 : 0.9;
+      this.sun.color.set(0xffe0b0);
+      this.sun.intensity = p ? 1.5 : 1.2;
+    } else if (indoor) {
       this.renderer.setClearColor(0x14172a);
       this.scene.fog = null;
       this.hemi.color.set(0xfff4e0);
       this.hemi.groundColor.set(0x9a8a78);
-      this.hemi.intensity = 1.5;
+      this.hemi.intensity = p ? 0.18 : 1.5;
       this.sun.color.set(0xfff0d8);
-      this.sun.intensity = 1.9;
+      this.sun.intensity = p ? 1.5 : 1.9;
     } else {
-      this.renderer.setClearColor(0x9fd6f5);
-      this.scene.fog = new THREE.Fog(0xbfe3f5, 34, 70);
+      this.renderer.setClearColor(0xcfe6f6);
+      this.scene.fog = new THREE.Fog(0xcfe6f6, 36, 78);
       this.hemi.color.set(0xdff2ff);
       this.hemi.groundColor.set(0x7c9a5a);
-      this.hemi.intensity = 1.35;
+      this.hemi.intensity = p ? 0.28 : 1.35;
       this.sun.color.set(0xfff0d2);
-      this.sun.intensity = 2.2;
+      this.sun.intensity = p ? 3.1 : 2.2;
     }
   }
 
   resize() {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const pr = Math.min(window.devicePixelRatio || 1, this.post && coarse ? 1.5 : 2);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    if (this.post) this.post.setSize(w * pr, h * pr);
     this.camera.aspect = w / h;
     // how many tiles we want to see across the screen: more in landscape, fewer in portrait
     const a = this.camera.aspect;
@@ -125,6 +158,8 @@ export class Engine {
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    this.dome.position.copy(this.camera.position);
+    if (this.post && this.post.rt) this.post.render(this.scene, this.camera, this.time);
+    else this.renderer.render(this.scene, this.camera);
   }
 }

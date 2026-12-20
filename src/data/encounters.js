@@ -17,6 +17,71 @@ export const ENCOUNTERS = {
       { specie: 'venenotto', lv: [3, 3], peso: 8 },
     ],
   },
+  // Sentiero 2 (Frondalto -> Mulinetto): the first gym is behind you, the woods are lively.
+  sentiero2: {
+    rate: 0.13,
+    safeSteps: 3,
+    voci: [
+      { specie: 'polpol', lv: [8, 11], peso: 24 },
+      { specie: 'ranacappa', lv: [9, 11], peso: 18 },
+      { specie: 'garupip', lv: [8, 10], peso: 18 },
+      { specie: 'lunorso', lv: [8, 11], peso: 14 },
+      { specie: 'glowgrub', lv: [8, 10], peso: 12 },
+      { specie: 'venenotto', lv: [9, 11], peso: 8 },
+      { specie: 'snopuff', lv: [9, 10], peso: 4 },
+      { specie: 'verdalith', lv: [10, 11], peso: 2 },
+    ],
+  },
+  // Sentiero 3 (Mulinetto -> Marenza): fields and riverbanks.
+  sentiero3: {
+    rate: 0.13,
+    safeSteps: 3,
+    voci: [
+      { specie: 'equamare', lv: [11, 13], peso: 8 },
+      { specie: 'gemmelfino-zaffiro', lv: [12, 14], peso: 5 },
+      { specie: 'gemmelfino-smeraldo', lv: [12, 14], peso: 5 },
+      { specie: 'garupip', lv: [11, 14], peso: 16 },
+      { specie: 'miniral', lv: [11, 14], peso: 16 },
+      { specie: 'peblo', lv: [11, 14], peso: 14 },
+      { specie: 'glyptor', lv: [11, 13], peso: 14 },
+      { specie: 'plasty', lv: [12, 14], peso: 10 },
+      { specie: 'cubby', lv: [12, 14], peso: 10 },
+      { specie: 'emberdillo', lv: [13, 14], peso: 2 },
+    ],
+  },
+  // Sentiero 4 (Marenza -> Scoglietto): the coast, lots of water creatures.
+  sentiero4: {
+    rate: 0.12,
+    safeSteps: 3,
+    voci: [
+      { specie: 'gemmelfino-ametista', lv: [15, 18], peso: 10 },
+      { specie: 'gemmelfino-rubino', lv: [15, 18], peso: 10 },
+      { specie: 'gemmelfino-zaffiro', lv: [15, 18], peso: 8 },
+      { specie: 'gemmelfino-smeraldo', lv: [15, 18], peso: 8 },
+      { specie: 'equamare', lv: [14, 17], peso: 10 },
+      { specie: 'brinarpa', lv: [16, 18], peso: 8 },
+      { specie: 'garupip', lv: [14, 17], peso: 14 },
+      { specie: 'proceottero', lv: [16, 18], peso: 12 },
+      { specie: 'amalgor', lv: [16, 18], peso: 8 },
+      { specie: 'wyrmpip', lv: [16, 17], peso: 3 },
+    ],
+  },
+  // Sentiero 5, the cave (Scoglietto -> Cavalume): rock and dark.
+  sentiero5: {
+    rate: 0.11,
+    safeSteps: 4,
+    voci: [
+      { specie: 'miniral', lv: [19, 22], peso: 20 },
+      { specie: 'peblo', lv: [19, 22], peso: 18 },
+      { specie: 'ruvel', lv: [20, 23], peso: 14 },
+      { specie: 'fuliggio', lv: [19, 22], peso: 12 },
+      { specie: 'glowgrub', lv: [19, 22], peso: 12 },
+      { specie: 'venenotto', lv: [20, 23], peso: 10 },
+      { specie: 'gnawzz', lv: [20, 22], peso: 8 },
+      { specie: 'kragbrawl', lv: [22, 23], peso: 3 },
+      { specie: 'wispfang', lv: [22, 23], peso: 3 },
+    ],
+  },
 };
 
 export function pickEncounter(mapId, rand = Math.random) {

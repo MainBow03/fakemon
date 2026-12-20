@@ -2,6 +2,7 @@
 // and every animation (attacks of each type, hits, fainting, level up, evolution...).
 // It has no rules: BattleScreen tells it what to play. Everything runs on the fixed game clock (tick).
 import * as THREE from 'three';
+import { surfaceMaterial } from '../render3d/materials.js';
 import { Mesher, addTree, addFlowers, makeBlobShadow, hash2 } from '../render3d/models.js';
 import { Fx } from '../render3d/fx.js';
 import { creatureHeight } from '../render3d/worldview.js';
@@ -173,7 +174,7 @@ export class BattleView {
       props.add('ico', '#f6fbff', x + 1.8, y - 0.3, z + 0.3, 1.8, 0.8, 1.2, { jitter: 0.02 });
       props.add('ico', '#f6fbff', x - 1.8, y - 0.4, z - 0.2, 1.6, 0.7, 1.1, { jitter: 0.02 });
     }
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = surfaceMaterial({ roughness: 0.9 });
     const g = new THREE.Mesh(ground.build(), mat); g.receiveShadow = true;
     const p = new THREE.Mesh(props.build(), mat); p.castShadow = true; p.receiveShadow = true;
     this.arena.add(g, p);
@@ -646,7 +647,7 @@ export class BattleView {
   makeBall(itemId) {
     const strong = itemId === 'sfera_potenziata';
     const R = 0.32;
-    const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+    const mat = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 });
     const g = new THREE.Group();
     const upper = new THREE.Mesh(new THREE.SphereGeometry(R, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(strong ? '#3a6fe0' : '#e0475b'));
     const lower = new THREE.Mesh(new THREE.SphereGeometry(R, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat('#f4f1ea'));

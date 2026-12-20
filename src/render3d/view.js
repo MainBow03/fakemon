@@ -8,7 +8,13 @@ import { BattleView } from '../battle/battle-view.js';
 
 export class GameView {
   constructor(canvas, { lowfx = false } = {}) {
-    this.engine = new Engine(canvas, { shadows: !lowfx });
+    const qs = new URLSearchParams(location.search);
+    const forced = qs.get('fx');
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const quality = lowfx || forced === 'off' ? 'off'
+      : forced === 'medium' || forced === 'high' ? forced
+        : (coarse || (navigator.hardwareConcurrency || 8) <= 4 ? 'medium' : 'high');
+    this.engine = new Engine(canvas, { shadows: !lowfx, quality });
     this.textures = new CreatureTextures();
     this.world = new WorldView(this.engine, this.textures);
     this.stage = new StageView(this.engine);

@@ -6,6 +6,10 @@ export const ITEMS = {
     id: 'pozione', nome: 'Pozione', tipo: 'cura', cura: 20, prezzo: 100,
     desc: 'Una pozione alle bacche: ridà 20 PS a una creatura.',
   },
+  superpozione: {
+    id: 'superpozione', nome: 'Superpozione', tipo: 'cura', cura: 60, prezzo: 250,
+    desc: 'Una pozione concentrata di bacche e miele: ridà 60 PS a una creatura.',
+  },
   sfera: {
     id: 'sfera', nome: 'Sfera', tipo: 'sfera', mult: 1, prezzo: 60,
     desc: 'Una sfera per catturare le creature selvatiche. Più la creatura è ferita, più è facile.',
@@ -23,7 +27,7 @@ export const STARTING_ITEMS = { pozione: 3, sfera: 5, sfera_potenziata: 1 };
 export const STARTING_COINS = 300;
 
 // Gli oggetti che puoi usare dentro una lotta, nell'ordine in cui compaiono nello Zaino.
-export const BATTLE_ITEMS = ['pozione', 'sfera', 'sfera_potenziata'];
+export const BATTLE_ITEMS = ['pozione', 'superpozione', 'sfera', 'sfera_potenziata'];
 
 // Quante ne hai.
 export const countOf = (state, id) => (state.items && state.items[id]) || 0;

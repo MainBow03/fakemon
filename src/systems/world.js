@@ -13,6 +13,16 @@ const RUN_TIME = 0.13;
 const NPC_TIME = 0.42;
 const TURN_TIME = 0.09; // standing still, tap a direction: first only turn
 
+const val = (v, st) => (typeof v === 'function' ? v(st) : v);
+
+// A warp can ask for something: 'team' (you must have a creature) or 'flag:name' (something must have happened).
+export function warpOpen(w, state) {
+  if (!w.requires) return true;
+  if (w.requires === 'team') return state.team.length > 0;
+  if (w.requires.startsWith('flag:')) return Boolean(state.flags[w.requires.slice(5)]);
+  return true;
+}
+
 const hash = (x, y) => {
   let h = (x * 374761393 + y * 668265263) | 0;
   h = (h ^ (h >>> 13)) * 1274126177;
@@ -20,7 +30,7 @@ const hash = (x, y) => {
 };
 
 // ---------------------------------------------------------------- map compiling
-function compileMap(id) {
+export function compileMap(id) {
   const def = MAPS[id];
   if (!def) throw new Error(`Mappa sconosciuta: "${id}"`);
   const h = def.rows.length;
@@ -42,6 +52,9 @@ function compileMap(id) {
         grassy: Boolean(L.grassy),
         edge: L.edge || null,
         water: L.tile === 'water',
+        over: Boolean(L.over), // walkable tile drawn over the water (bridge, platform)
+        pit: Boolean(L.pit), // a hole: a boulder can fall into it
+        dyn: Boolean(L.dyn), // a tile that changes during the game (gate, switch, Faro, pit)
         warp: null,
         text: null,
         action: null,
@@ -58,8 +71,8 @@ function compileMap(id) {
       const x = b.x + i;
       const set = (dy, tile, solid = true) => {
         cells[b.y + dy][x] = {
-          tile, variant: 0, solid, tall: false, grassy: false, edge: null, water: false, warp: null, text: null,
-          action: null, trigger: null,
+          tile, variant: 0, solid, tall: false, grassy: false, edge: null, water: false, over: false, pit: false, dyn: false,
+          warp: null, text: null, action: null, trigger: null,
         };
       };
       set(0, `roof${pal}_t${part}`);
@@ -86,7 +99,9 @@ function compileMap(id) {
   // Triggers start a little scene when the player steps on the tile (see main.js)
   for (const t of def.triggers || []) cells[t.y][t.x].trigger = t;
 
-  return { id, name: def.name, banner: def.banner !== false, w, h, cells, def };
+  const dynCells = [];
+  cells.forEach((row) => row.forEach((c) => { if (c.dyn) dynCells.push(c); }));
+  return { id, name: def.name, banner: def.banner !== false, w, h, cells, def, dynCells };
 }
 
 // ---------------------------------------------------------------- entities
@@ -101,6 +116,7 @@ function makeEntity(def, isPlayer = false) {
     moving: false, mx: def.x, my: def.y, t: 0, dur: WALK_TIME,
     parity: 0,
     text: def.text || null,
+    gift: def.gift || null, // { flag, items, text }: something this person gives you once
     service: def.service || null, // 'cura' | 'negozio': parla e si apre il servizio (vedi main.js)
     trainer: def.trainer || null, // un allenatore: { name, flag, coins, team, intro, after, sight }
     wander: def.wander || 0,
@@ -129,13 +145,26 @@ export class World {
     this.map = null;
     this.player = null;
     this.npcs = [];
+    this.props = []; // boulders you can push
+    this.returnTo = null; // where the door of a building leads back to (set when you go inside)
   }
 
   // ------------------------------------------------------------ loading
   load(id, x, y, dir = 'down') {
+    // going through the door of a building: remember the way out (the same house plan can stand in any town)
+    if (this.map && this.player && !this.map.def.indoor && MAPS[id] && MAPS[id].indoor) {
+      this.returnTo = { map: this.mapId, x: this.player.tx, y: this.player.ty + 1, dir: 'down' };
+    }
+    // a map with boulders is built again every time: the puzzle starts from the beginning
+    if (MAPS[id] && MAPS[id].props) delete this.compiled[id];
     this.compiled[id] ||= compileMap(id);
     this.map = this.compiled[id];
     this.mapId = id;
+    this.props = (this.map.def.props || []).map((p, i) => ({
+      id: `${p.kind || 'boulder'}${i}`, kind: p.kind || 'boulder', tx: p.x, ty: p.y, px: p.x * TS, py: p.y * TS,
+      moving: false, mx: p.x, my: p.y, t: 0, dur: WALK_TIME, parity: 0, fill: false,
+    }));
+    this.applyDynamic();
     if (this.map.def.adapt) this.map.def.adapt(this.map.cells, this.state);
     this.npcs = (this.map.def.npcs || []).filter((n) => !n.show || n.show(this.state)).map((n) => makeEntity(n));
     const keepLook = this.player ? this.player.look : 'eroe';
@@ -147,6 +176,64 @@ export class World {
     this.pendingEncounter = null;
     this.effects = [];
     this.placeFollower(x, y, dir);
+  }
+
+  // Gates, switches and Fari change with what has happened (flags): called every time the map loads or is refreshed.
+  applyDynamic() {
+    const { cells, def } = this.map;
+    const st = this.state;
+    const dyn = (c) => { if (!c.dyn) { c.dyn = true; this.map.dynCells.push(c); } return c; };
+    for (const g of def.gates || []) {
+      const open = Boolean(st.flags[`gate_${g.group}`]);
+      const c = dyn(cells[g.y][g.x]);
+      c.tile = open ? 'gate_open' : 'gate'; c.solid = !open;
+    }
+    for (const sw of def.switches || []) {
+      const on = Boolean(st.flags[`gate_${sw.group}`]);
+      const c = dyn(cells[sw.y][sw.x]);
+      c.tile = on ? 'switch_on' : 'switch'; c.solid = true;
+      c.action = { action: 'switch', group: sw.group, label: sw.label };
+    }
+    for (const f of def.faros || []) {
+      const on = Boolean(st.flags[f.flag]);
+      const c = dyn(cells[f.y][f.x]);
+      c.tile = on ? 'faro_on' : 'faro_off'; c.solid = true; c.color = f.color || '#ffd34d';
+      c.text = f.text;
+      c.action = f.action ? { action: f.action, value: f.value } : null;
+    }
+    // things lying on the ground (taken once: the flag remembers it)
+    for (const p of def.pickups || []) {
+      const c = dyn(cells[p.y][p.x]);
+      if (!c.under) c.under = c.tile;
+      if (st.flags[p.flag]) { c.tile = c.under; c.solid = false; c.action = null; } else { c.tile = 'item'; c.solid = true; c.action = { action: 'pickup', ...p }; }
+    }
+  }
+
+  // After a scene or a battle some people appear or leave (their "show" function says who is here).
+  refreshNpcs() {
+    const next = [];
+    for (const d of this.map.def.npcs || []) {
+      if (d.show && !d.show(this.state)) continue;
+      next.push(this.npcs.find((n) => n.id === d.id) || makeEntity(d));
+    }
+    this.npcs = next;
+  }
+
+  propAt(x, y) {
+    return this.props.find((p) => (p.tx === x && p.ty === y) || (p.moving && p.mx === x && p.my === y)) || null;
+  }
+
+  // Push a boulder one tile. Returns false when it cannot move (wall, person, another boulder...).
+  pushProp(p, dir, dur) {
+    if (p.moving) return false;
+    const [dx, dy] = DIRS[dir];
+    const x = p.tx + dx; const y = p.ty + dy;
+    const c = this.cell(x, y);
+    if (!c || c.warp || c.text || c.action || c.trigger || c.over || c.water) return false;
+    if (c.solid && !c.pit) return false;
+    if (this.entityAt(x, y) || this.propAt(x, y)) return false;
+    p.moving = true; p.mx = x; p.my = y; p.t = 0; p.dur = dur; p.fill = Boolean(c.pit);
+    return true;
   }
 
   // The follower appears on the tile behind the player (or under him when there is a wall).
@@ -181,6 +268,7 @@ export class World {
   canEnter(x, y, self) {
     const c = this.cell(x, y);
     if (!c || c.solid) return false;
+    if (this.propAt(x, y)) return false;
     return !this.entityAt(x, y, self);
   }
 
@@ -188,7 +276,11 @@ export class World {
   startMove(e, dir, dur) {
     const [dx, dy] = DIRS[dir];
     e.dir = dir;
-    if (!this.canEnter(e.tx + dx, e.ty + dy, e)) return false;
+    const nx = e.tx + dx; const ny = e.ty + dy;
+    const prop = this.propAt(nx, ny);
+    if (prop) {
+      if (!e.isPlayer || !this.pushProp(prop, dir, dur)) return false; // only the player pushes boulders
+    } else if (!this.canEnter(nx, ny, e)) return false;
     if (e.isPlayer) this.follower.trail(e.tx, e.ty, dur);
     e.moving = true;
     e.mx = e.tx + dx;
@@ -227,13 +319,13 @@ export class World {
     }
     if (!e.isPlayer) return;
     if (c.warp) {
-      if (c.warp.requires === 'team' && !this.state.team.length) {
-        this.pendingBlock = { text: c.warp.blockedText || 'Non puoi passare.', push: c.warp.push || 'down' };
+      if (!warpOpen(c.warp, this.state)) {
+        this.pendingBlock = { text: val(c.warp.blockedText, this.state) || 'Non puoi passare.', push: c.warp.push || 'down' };
       } else {
         this.pendingWarp = c.warp;
       }
     }
-    if (c.trigger && !this.state.flags[c.trigger.flag]) this.pendingTrigger = c.trigger;
+    if (c.trigger && !this.state.flags[c.trigger.flag] && (!c.trigger.when || c.trigger.when(this.state))) this.pendingTrigger = c.trigger;
     this.checkTrainers(e);
   }
 
@@ -262,9 +354,22 @@ export class World {
     this.time += dt;
     this.updatePlayer(dt, input, frozen);
     this.updateNpcs(dt, frozen);
+    this.updateProps(dt);
     this.follower.update(dt);
     for (const f of this.effects) f.t += dt;
     this.effects = this.effects.filter((f) => f.t < 0.5);
+  }
+
+  updateProps(dt) {
+    for (const p of this.props) {
+      if (!p.moving) continue;
+      if (this.advance(p, dt) >= 0 && p.fill) {
+        const c = this.cell(p.tx, p.ty);
+        c.tile = 'gymfloor'; c.solid = false; c.pit = false;
+        this.props = this.props.filter((q) => q !== p);
+        this.effects.push({ type: 'dust', x: p.tx * TS, y: p.ty * TS, t: 0 });
+      }
+    }
   }
 
   updatePlayer(dt, input, frozen) {
@@ -332,10 +437,10 @@ export class World {
       npc.dir = OPPOSITE[p.dir];
       npc.wait = 3;
       const tr = npc.trainer;
-      if (tr && !this.state.flags[tr.flag]) return { name: npc.name, text: tr.intro, npc: npc.id, trainer: tr, fight: true };
+      if (tr && !this.state.flags[tr.flag]) return { name: npc.name, text: val(tr.intro, this.state), npc: npc.id, trainer: tr, fight: true };
       const raw = tr ? tr.after : npc.text;
-      const text = typeof raw === 'function' ? raw(this.state) : raw;
-      return { name: npc.name, text, npc: npc.id, service: npc.service };
+      const text = val(raw, this.state);
+      return { name: npc.name, text, npc: npc.id, service: npc.service, gift: npc.gift || null };
     }
     const c = this.cell(fx, fy);
     if (c && c.action) return { name: null, action: c.action };

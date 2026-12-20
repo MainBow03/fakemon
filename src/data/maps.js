@@ -27,6 +27,23 @@ export const LEGEND = {
   p: { tile: 'plant', solid: true },
   r: { tile: 'rug' },
   m: { tile: 'mat' },
+  // stage 5: beach, bridges, rocks, caves, fields, town squares
+  ':': { tile: 'sand', variants: 2 },
+  '-': { tile: 'bridge', over: true },
+  '^': { tile: 'rock', solid: true },
+  '#': { tile: 'cavewall', solid: true },
+  c: { tile: 'cavefloor', variants: 2 },
+  u: { tile: 'crops', solid: true },
+  Y: { tile: 'mill', solid: true },
+  Z: { tile: 'cobble', variants: 2 },
+  // gyms: floor, brambles, platforms on the water, holes for the boulders, gates, switches
+  x: { tile: 'gymfloor' },
+  R: { tile: 'bramble', solid: true },
+  P: { tile: 'platform', over: true },
+  v: { tile: 'pit', solid: true, pit: true, dyn: true },
+  g: { tile: 'gate', solid: true, dyn: true },
+  y: { tile: 'switch', solid: true, dyn: true },
+  F: { tile: 'faro_off', solid: true, dyn: true },
   // laboratory
   l: { tile: 'labfloor' },
   N: { tile: 'labwall_i', solid: true },
@@ -135,8 +152,8 @@ export const MAPS = {
     name: 'Sentiero 1',
     banner: true,
     rows: [
-      'TTTTTTTTTTTTTTTTTTTT', //  0
-      'TT.........ff.....TT', //  1
+      'TTTTTTTTTTT==TTTTTTT', //  0
+      'TT.........==.....TT', //  1
       'TT......b.s==...T.TT', //  2
       'TT.,.,.....==..T..TT', //  3
       'TT..,......=="""".TT', //  4
@@ -171,9 +188,13 @@ export const MAPS = {
     warps: [
       { x: 9, y: 31, to: 'primalba', tx: 13, ty: 1, dir: 'down' },
       { x: 10, y: 31, to: 'primalba', tx: 14, ty: 1, dir: 'down' },
+      { x: 11, y: 0, to: 'frondalto', tx: 14, ty: 22, dir: 'up' },
+      { x: 12, y: 0, to: 'frondalto', tx: 15, ty: 22, dir: 'up' },
     ],
+    // Nico waits at the end of the route: stepping on this line starts the scene (once)
+    triggers: Array.from({ length: 17 }, (_, i) => ({ x: 2 + i, y: 4, flag: 'rival1', script: 'rival1' })),
     signs: [
-      { x: 10, y: 2, text: ['STRADA CHIUSA', 'Lavori in corso: il sentiero prosegue presto. Torna a trovarci!'] },
+      { x: 10, y: 2, text: ['FRONDALTO \u2191', 'La città dei boschi: palestra, Centro cura ed Emporio. Un Faro veglia sulla strada.'] },
       { x: 8, y: 30, text: ['SENTIERO 1', 'A sud: Villaggio Primalba.'] },
     ],
     npcs: [
@@ -197,8 +218,9 @@ export const MAPS = {
           after: ['Se una creatura \u00E8 ferita, usa una Pozione: ridona 20 PS.', 'Ma ricorda: in lotta con gli allenatori non si catturano le loro creature!'],
         },
       },
+      { id: 'nico_s1', name: 'Nico', look: 'rivale', x: 11, y: 3, dir: 'down', show: (st) => !st.flags.rival1 && Boolean(st.flags.rivalStarter) },
       {
-        id: 'viandante', name: 'Viandante', look: 'viandante', x: 8, y: 21, dir: 'right',
+        id: 'viandante', name: 'Viandante', look: 'viandante', x: 7, y: 21, dir: 'right',
         text: [
           'Ehilà! Vedi quell\u2019erba alta? Lì si nascondono le creature selvatiche.',
           'Se ci cammini dentro possono saltare fuori all\u2019improvviso. Meglio avere un compagno al tuo fianco!',
@@ -262,8 +284,8 @@ export const MAPS = {
       'WWWWmmWWWW', // 7
     ],
     warps: [
-      { x: 4, y: 7, to: 'primalba', tx: 20, ty: 15, dir: 'down' },
-      { x: 5, y: 7, to: 'primalba', tx: 20, ty: 15, dir: 'down' },
+      { x: 4, y: 7, to: '@back' },
+      { x: 5, y: 7, to: '@back' },
     ],
     interacts: [
       { x: 8, y: 1, action: 'deposito' },
@@ -283,7 +305,7 @@ export const MAPS = {
     npcs: [
       {
         id: 'infermiera', name: 'Infermiera Rosa', look: 'infermiera', x: 4, y: 2, dir: 'down', service: 'cura',
-        text: ['Benvenuto al Centro cura di Primalba!', 'Qui le creature stanche tornano come nuove. E non ti costa niente!'],
+        text: ['Benvenuto al Centro cura!', 'Qui le creature stanche tornano come nuove. E non ti costa niente!'],
       },
       {
         id: 'visitatore', name: 'Signora Gemma', look: 'nonna', x: 2, y: 4, dir: 'right', wander: 1,
@@ -297,7 +319,7 @@ export const MAPS = {
 
   // ------------------------------------------------------------------ Emporio
   emporio: {
-    name: 'Emporio di Primalba',
+    name: 'Emporio',
     indoor: true,
     banner: true,
     rows: [
@@ -311,8 +333,8 @@ export const MAPS = {
       'WWWWmmWWWW', // 7
     ],
     warps: [
-      { x: 4, y: 7, to: 'primalba', tx: 6, ty: 15, dir: 'down' },
-      { x: 5, y: 7, to: 'primalba', tx: 6, ty: 15, dir: 'down' },
+      { x: 4, y: 7, to: '@back' },
+      { x: 5, y: 7, to: '@back' },
     ],
     interacts: [
       { x: 1, y: 1, text: 'Scaffali pieni di bacche, bende e barattoli di miele. Per comprare, parla con il commesso!' },
@@ -334,7 +356,7 @@ export const MAPS = {
     npcs: [
       {
         id: 'commesso', name: 'Commesso Bruno', look: 'commesso', x: 4, y: 2, dir: 'down', service: 'negozio',
-        text: ['Benvenuto all\u2019Emporio di Primalba!', 'Pozioni per curare, sfere per catturare: dai un\u2019occhiata. Le monete le guadagni battendo gli allenatori!'],
+        text: ['Benvenuto all\u2019Emporio!', 'Pozioni per curare, sfere per catturare: dai un\u2019occhiata. Le monete le guadagni battendo gli allenatori!'],
       },
       {
         id: 'cliente', name: 'Cliente', look: 'viandante', x: 7, y: 4, dir: 'left', wander: 1,
@@ -422,3 +444,7 @@ export const MAPS = {
     ],
   },
 };
+
+// The towns, routes and gyms of stage 5 live in their own file.
+import { WORLD_MAPS } from './maps-world.js';
+Object.assign(MAPS, WORLD_MAPS);
