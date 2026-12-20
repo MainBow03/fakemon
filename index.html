@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Lumeria</title>
+  <meta name="claude:search" content="Lumeria: a small 3D low-poly creature-collecting adventure, stage 3. Create your own character (boy or girl, 20 hairstyles each, accessories, clothes and skin colours), walk around a village and a route, choose a first creature in the laboratory, and a companion follows you. Wild creatures hide in tall grass and you can fight them in turn-based battles with types, moves and level-ups. Arrow keys, WASD or on-screen touch buttons. Similar in spirit to classic handheld monster-catching games.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+  <style>
+    #error { display: none; position: fixed; left: 12px; right: 12px; top: 12px; padding: 12px 14px; background: #5a1d1d;
+      border: 2px solid #ff8b8b; color: #fff; border-radius: 8px; white-space: pre-wrap; font-size: 14px; z-index: 10; }
+    #touch { display: none; position: fixed; left: 0; right: 0; bottom: 0; height: min(190px, 34vh);
+      padding: 0 14px calc(10px + env(safe-area-inset-bottom)); box-sizing: border-box; z-index: 3; pointer-events: none; }
+    body.touch #touch { display: block; }
+    #touch button { pointer-events: auto; }
+    #dpad { position: absolute; left: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); width: 138px; height: 138px; }
+    #dpad button { position: absolute; width: 46px; height: 46px; }
+    .btn { border: 0; border-radius: 12px; background: rgba(42,47,71,.82); color: #dfe5ff; font-size: 20px; font-weight: 700;
+      box-shadow: inset 0 -3px 0 #181b2c; touch-action: none; }
+    .btn.on { background: #4a5380; transform: translateY(1px); }
+    #up { left: 46px; top: 0; } #down { left: 46px; bottom: 0; } #left { left: 0; top: 46px; } #right { right: 0; top: 46px; }
+    #ab { position: absolute; right: 14px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 150px; height: 120px; }
+    #ab button { position: absolute; width: 62px; height: 62px; border-radius: 50%; }
+    #a { right: 0; top: 0; background: rgba(210,75,62,.9); box-shadow: inset 0 -3px 0 #8d2b24; }
+    #b { left: 0; bottom: 0; background: rgba(224,167,47,.9); box-shadow: inset 0 -3px 0 #96701a; }
+    #a.on { background: #ef6a5d; } #b.on { background: #f2c25a; }
+    #ab #c, #ab #menu { width: 46px; height: 46px; border-radius: 50%; font-size: 17px; }
+    #ab #c { left: 4px; top: 0; background: rgba(63,154,106,.9); box-shadow: inset 0 -3px 0 #26694a; }
+    #ab #menu { right: 8px; bottom: 0; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui"><div id="modals"></div></div>
+
+  <div id="touch">
+    <div id="dpad">
+      <button class="btn" id="up" data-action="up">&#9650;</button>
+      <button class="btn" id="left" data-action="left">&#9664;</button>
+      <button class="btn" id="right" data-action="right">&#9654;</button>
+      <button class="btn" id="down" data-action="down">&#9660;</button>
+    </div>
+    <div id="ab">
+      <button class="btn" id="a" data-action="confirm">A</button>
+      <button class="btn" id="b" data-action="cancel">B</button>
+      <button class="btn" id="c" data-action="companion">C</button>
+      <button class="btn" id="menu" data-action="menu">&#9776;</button>
+    </div>
+  </div>
+
+  <div id="loading">Lumeria…</div>
+  <div id="error"></div>
+  <script src="src/errors.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

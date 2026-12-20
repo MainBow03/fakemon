@@ -1,0 +1,130 @@
+// The 3D engine: renderer, camera with a fixed tilt that follows the player, lights, fog.
+import * as THREE from 'three';
+
+const PITCH = 0.9; // camera tilt (about 52 degrees)
+const FOV = 30;
+
+export class Engine {
+  constructor(canvas, { shadows = true } = {}) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0x9fd6f5);
+    this.renderer.shadowMap.enabled = shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 220);
+    this.time = 0;
+    this.indoor = false;
+    this.bounds = { w: 20, h: 20 };
+    this.rig = { x: 0, z: 0, dist: 13, shiftY: 0, zoom: 1 };
+    this.shake = 0;
+    this.custom = null; // { fov, pos: Vector3, target: Vector3 } for the stage and the battle: replaces the follow camera
+    this.screenCenter = null; // [cx, cy]: where the subject should appear on the screen (0..1), for the stage
+
+    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0x7c9a5a, 1.35);
+    this.sun = new THREE.DirectionalLight(0xfff0d2, 2.2);
+    this.sun.castShadow = shadows;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 60;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+    this.resize();
+  }
+
+  setEnvironment(indoor, w, h) {
+    this.indoor = indoor;
+    this.bounds = { w, h };
+    if (indoor) {
+      this.renderer.setClearColor(0x14172a);
+      this.scene.fog = null;
+      this.hemi.color.set(0xfff4e0);
+      this.hemi.groundColor.set(0x9a8a78);
+      this.hemi.intensity = 1.5;
+      this.sun.color.set(0xfff0d8);
+      this.sun.intensity = 1.9;
+    } else {
+      this.renderer.setClearColor(0x9fd6f5);
+      this.scene.fog = new THREE.Fog(0xbfe3f5, 34, 70);
+      this.hemi.color.set(0xdff2ff);
+      this.hemi.groundColor.set(0x7c9a5a);
+      this.hemi.intensity = 1.35;
+      this.sun.color.set(0xfff0d2);
+      this.sun.intensity = 2.2;
+    }
+  }
+
+  resize() {
+    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // how many tiles we want to see across the screen: more in landscape, fewer in portrait
+    const a = this.camera.aspect;
+    const tiles = 8.6 + Math.max(0, Math.min(1, (a - 0.5) / 1.1)) * 6.4;
+    const hfov = 2 * Math.atan(Math.tan((FOV * Math.PI) / 360) * a);
+    this.rig.dist = Math.max(9.5, Math.min(34, tiles / 2 / Math.tan(hfov / 2)));
+    this.camera.updateProjectionMatrix();
+  }
+
+  // the part of the ground the camera sees (half width and half depth, in tiles)
+  halfView() {
+    const d = this.rig.dist * this.rig.zoom;
+    const hz = (Math.tan((FOV * Math.PI) / 360) * d) / Math.sin(PITCH) * 0.92;
+    const hx = Math.tan((FOV * Math.PI) / 360) * this.camera.aspect * d * 0.98;
+    return { hx, hz };
+  }
+
+  // Moves the camera towards (x, z). snap = jump there at once (a new map).
+  follow(x, z, dt, snap = false) {
+    const { hx, hz } = this.halfView();
+    const { w, h } = this.bounds;
+    const m = this.indoor ? 0.6 : 1.2;
+    const clamp = (v, size, half) => (size + 2 * m <= half * 2 ? size / 2 : Math.max(half - m, Math.min(size + m - half, v)));
+    const tx = clamp(x, w, hx);
+    const tz = clamp(z + this.rig.shiftY, h, hz);
+    const k = snap ? 1 : 1 - Math.exp(-dt * 7);
+    this.rig.x += (tx - this.rig.x) * k;
+    this.rig.z += (tz - this.rig.z) * k;
+  }
+
+  apply(dt) {
+    this.time += dt;
+    if (this.custom) {
+      const c = this.custom;
+      if (this.camera.fov !== c.fov) { this.camera.fov = c.fov; this.camera.updateProjectionMatrix(); }
+      const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+      const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+      this.shake = Math.max(0, this.shake - dt * 1.8);
+      this.camera.position.set(c.pos.x + sx, c.pos.y + sy, c.pos.z);
+      this.camera.lookAt(c.target.x + sx, c.target.y + sy, c.target.z);
+      const W = this.canvas.clientWidth || window.innerWidth; const H = this.canvas.clientHeight || window.innerHeight;
+      if (this.screenCenter) {
+        const [cx, cy] = this.screenCenter;
+        this.camera.setViewOffset(W, H, (0.5 - cx) * W, (0.5 - cy) * H, W, H);
+      } else this.camera.clearViewOffset();
+      this.sun.position.set(c.target.x - 6, 14, c.target.z + 8);
+      this.sun.target.position.copy(c.target);
+      this.sun.target.updateMatrixWorld();
+      return;
+    }
+    if (this.camera.fov !== FOV) { this.camera.fov = FOV; this.camera.updateProjectionMatrix(); }
+    this.camera.clearViewOffset();
+    const r = this.rig;
+    const d = r.dist * r.zoom;
+    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    this.shake = Math.max(0, this.shake - dt * 1.8);
+    this.camera.position.set(r.x + sx, Math.sin(PITCH) * d + sy, r.z + Math.cos(PITCH) * d);
+    this.camera.lookAt(r.x + sx, 0.4, r.z);
+    this.sun.position.set(r.x - 7, 15, r.z + 8);
+    this.sun.target.position.set(r.x, 0, r.z);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+}

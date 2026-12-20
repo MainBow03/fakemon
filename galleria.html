@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galleria delle creature e tabella dei tipi</title>
+  <meta name="claude:search" content="A gallery of 73 original fantasy creatures with their types, base statistics, moves, capture rate, evolution lines and where they live, plus the full 18-type effectiveness chart. Companion page of the Lumeria creature adventure game, shown as cards on a dark background.">
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #12141f; color: #dfe5ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { padding: 22px 20px 6px; max-width: 1100px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    header p { margin: 0; opacity: .7; font-size: 14px; }
+    nav { max-width: 1100px; margin: 0 auto; padding: 8px 20px 0; font-size: 14px; }
+    nav a { color: #8fb6ff; }
+    main { max-width: 1100px; margin: 0 auto; padding: 14px 20px 40px; display: grid; gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+    .card { background: #1c2036; border: 1px solid #2c3254; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+    .pic { height: 210px; display: grid; place-items: center; position: relative;
+      background: radial-gradient(circle at 50% 40%, #3a4a6a, #232a44 70%); }
+    .pic img { width: 84%; height: 184px; object-fit: contain; image-rendering: auto; filter: drop-shadow(0 6px 6px rgba(0,0,0,.45)); }
+    .num { position: absolute; left: 10px; top: 8px; font: 700 13px ui-monospace, Menlo, Consolas, monospace; opacity: .7; }
+    .body { padding: 12px 14px 14px; }
+    .name { font-size: 18px; font-weight: 700; margin: 0; }
+    .cat { opacity: .65; font-size: 13px; margin: 1px 0 8px; }
+    .types { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .chip { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; color: #10131f; }
+    .meta { font-size: 12px; opacity: .7; margin-bottom: 8px; }
+    .desc { font-size: 13px; line-height: 1.45; opacity: .9; margin: 0; }
+    .evo { font-size: 12px; opacity: .7; margin-top: 8px; }
+    .tabs { max-width: 1100px; margin: 0 auto; padding: 12px 20px 0; display: flex; gap: 8px; }
+    .tabs button { background: #232a44; color: #dfe5ff; border: 1px solid #2c3254; border-radius: 99px; padding: 6px 14px; font: 600 13px system-ui; cursor: pointer; }
+    .tabs button.on { background: #4a5ea8; border-color: #6b82d6; }
+    .stat { display: grid; grid-template-columns: 62px 30px 1fr; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; }
+    .stat i { display: block; height: 6px; border-radius: 3px; background: #2c3254; overflow: hidden; }
+    .stat i b { display: block; height: 100%; background: linear-gradient(90deg, #5ac27a, #e6c84a); }
+    .moves { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+    .mv { font-size: 11px; padding: 2px 7px; border-radius: 6px; color: #10131f; font-weight: 600; }
+    .mv small { opacity: .65; font-weight: 500; }
+    .sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .5; margin: 10px 0 2px; }
+    #chart { max-width: 1100px; margin: 0 auto; padding: 14px 20px 40px; overflow-x: auto; }
+    table.tc { border-collapse: collapse; font-size: 12px; }
+    table.tc th, table.tc td { width: 38px; height: 28px; text-align: center; border: 1px solid #232a44; padding: 0; }
+    table.tc th.row { width: 92px; text-align: left; padding-left: 6px; color: #10131f; font-weight: 700; }
+    table.tc th.col { color: #10131f; font-weight: 700; font-size: 10px; writing-mode: vertical-rl; transform: rotate(180deg); height: 84px; }
+    td.x2 { background: #2f8a4d; color: #fff; font-weight: 700; } td.x05 { background: #8a3b3b; color: #fff; } td.x0 { background: #000; color: #fff; }
+    .legend { font-size: 13px; opacity: .8; margin: 0 0 12px; line-height: 1.6; }
+    ul.why { columns: 2; font-size: 13px; line-height: 1.6; opacity: .85; padding-left: 18px; }
+    .hide { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Galleria delle creature</h1>
+    <p>Le creature che hai disegnato tu, con le statistiche e le mosse che hanno nel gioco, e la tabella dei tipi.</p>
+  </header>
+  <nav><a href="index.html">← Torna al gioco</a></nav>
+  <div class="tabs"><button id="b1" class="on">Creature</button><button id="b2">Tabella dei tipi</button></div>
+  <main id="list"></main>
+  <section id="chart" class="hide"></section>
+  <script type="module">
+    import { SPECIES_LIST, SPECIES } from './src/data/creatures.js';
+    import { TYPES, TYPE_NAMES, EFFECTIVENESS, GYM_TYPES, REASONS } from './src/data/types.js';
+    import { MOVES } from './src/data/moves.js';
+    import { zonesOf, ENCOUNTERS } from './src/data/encounters.js';
+
+    const fmt = (n) => String(n).replace('.', ',');
+    const list = document.getElementById('list');
+    const chart = document.getElementById('chart');
+    const nameOf = (id) => SPECIES[id].nomeCompleto;
+    const LABEL = { ps: 'PS', att: 'Attacco', dif: 'Difesa', vel: 'Velocità' };
+    const zoneName = { sentiero1: 'Sentiero 1' };
+
+    for (const c of SPECIES_LIST) {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const chips = c.tipi.map((t) => `<span class="chip" style="background:${TYPES[t].color}">${t}</span>`).join('');
+      const size = c.altezza ? `${fmt(c.altezza)} m · ${fmt(c.peso)} kg` : 'Altezza e peso: da definire';
+      const evo = !c.evolveIn ? (c.stadio > 1 ? 'Stadio finale' : 'Non evolve')
+        : typeof c.evolveIn === 'string' ? `Evolve in <b>${nameOf(c.evolveIn)}</b> al livello ${c.evoLv}`
+        : `Al livello ${c.evoLv} evolve in <b>${nameOf(c.evolveIn.F)}</b> se è femmina, in <b>${nameOf(c.evolveIn.M)}</b> se è maschio`;
+      const stats = Object.entries(c.base).map(([k, v]) => `<div class="stat"><span>${LABEL[k]}</span><span>${v}</span><i><b style="width:${Math.min(100, v / 1.9)}%"></b></i></div>`).join('');
+      const moves = c.mosse.map((m) => { const mv = MOVES[m.move]; return `<span class="mv" style="background:${TYPES[mv.tipo].color}">${mv.nome} <small>Lv.${m.lv}</small></span>`; }).join('');
+      const zones = zonesOf(c.id).map((z) => zoneName[z] || z);
+      const where = zones.length ? zones.join(', ') : (c.starter ? 'Compagno iniziale (laboratorio)' : 'Non ancora presente nelle mappe');
+      card.innerHTML = `
+        <div class="pic"><span class="num">#${String(c.n).padStart(3, '0')}</span><img src="${c.immagine}" alt="${c.nomeCompleto}"></div>
+        <div class="body">
+          <h2 class="name">${c.nomeCompleto}</h2>
+          <p class="cat">Creatura ${c.categoria}</p>
+          <div class="types">${chips}</div>
+          <div class="meta">${size}</div>
+          <p class="desc">${c.descrizione}</p>
+          <div class="sec">Statistiche base</div>${stats}
+          <div class="sec">Mosse (livello in cui le impara)</div><div class="moves">${moves}</div>
+          <div class="sec">Dove si trova</div><div class="meta">${where} · tasso di cattura ${c.cattura}</div>
+          <div class="evo">${evo}</div>
+        </div>`;
+      list.appendChild(card);
+    }
+
+    // ---- type chart
+    let t = '<p class="legend">Leggi la tabella per <b>righe</b>: la riga è il tipo della mossa che colpisce, la colonna è il tipo di chi la riceve. <b style="color:#5ed48a">×2</b> danno doppio · <b style="color:#e87a7a">×½</b> danno dimezzato · <b>0</b> nessun danno · vuoto = danno normale. Contro una creatura con due tipi i due valori si moltiplicano. Le 8 palestre usano ' + GYM_TYPES.join(', ') + '. Si può cambiare tutto in <code>src/data/types.js</code>.</p>';
+    t += '<table class="tc"><tr><th></th>' + TYPE_NAMES.map((d) => `<th class="col" style="background:${TYPES[d].color}">${d}</th>`).join('') + '</tr>';
+    for (const a of TYPE_NAMES) {
+      t += `<tr><th class="row" style="background:${TYPES[a].color}">${a}</th>`;
+      for (const d of TYPE_NAMES) {
+        const v = EFFECTIVENESS[a][d];
+        t += v === 2 ? '<td class="x2">×2</td>' : v === 0.5 ? '<td class="x05">½</td>' : v === 0 ? '<td class="x0">0</td>' : '<td></td>';
+      }
+      t += '</tr>';
+    }
+    t += '</table><h3>Perché hanno senso</h3><ul class="why">' + Object.entries(REASONS).map(([k, v]) => { const [a, d] = k.split('>'); return `<li><b>${a}</b> contro <b>${d}</b>: ${v}</li>`; }).join('') + '</ul>';
+    chart.innerHTML = t;
+
+    const b1 = document.getElementById('b1'), b2 = document.getElementById('b2');
+    const show = (which) => {
+      list.classList.toggle('hide', which !== 1); chart.classList.toggle('hide', which !== 2);
+      b1.classList.toggle('on', which === 1); b2.classList.toggle('on', which === 2);
+    };
+    b1.onclick = () => show(1); b2.onclick = () => show(2);
+    if (location.hash === '#tipi') show(2);
+  </script>
+</body>
+</html>
